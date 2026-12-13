@@ -1,0 +1,18 @@
+(function(root){
+ 'use strict';
+ const MAX_PHOTOS=30, MAX_IMPORT=40*1024*1024;
+ const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const active=d=>d.photos.filter(p=>p.included);
+ function create(id){return {version:1,id,city:'',date:'',title:'',memories:'',lead:'',body:'',coverId:'',photos:[],updatedAt:''}}
+ function layout(photos){const rows=[];for(let i=0;i<photos.length;){const p=photos[i],q=photos[i+1];if(p.width/p.height>1.65||!q){rows.push({type:'wide',photos:[p]});i++}else if(p.width<p.height&&q.width<q.height&&photos[i+2]&&photos[i+2].width<photos[i+2].height){rows.push({type:'trio',photos:photos.slice(i,i+3)});i+=3}else{rows.push({type:'pair',photos:[p,q]});i+=2}}return rows}
+ function draftText(d){const city=d.city.trim()||'旅途';const memories=d.memories.trim();const paras=memories.split(/\n+/).map(s=>s.trim()).filter(Boolean);return {title:`${city}，值得留住的片刻`,lead:paras[0]||`把${city}的照片收在一起，给这段旅行留一页。`,body:paras.slice(1).join('\n\n')}}
+ function normalize(value,id){
+  if(!value||value.version!==1||!Array.isArray(value.photos)||value.photos.length>MAX_PHOTOS)throw Error('草稿格式不正确，或照片超过 30 张。');
+  const d=create(id);for(const k of ['city','date','title','memories','lead','body']){if(value[k]!==undefined&&typeof value[k]!=='string')throw Error('草稿文字格式不正确。');d[k]=(value[k]||'').slice(0,k==='body'||k==='memories'?20000:2000)}
+  if(d.date&&!/^\d{4}-\d{2}-\d{2}$/.test(d.date))throw Error('草稿日期格式不正确。');
+  const seen=new Set();d.photos=value.photos.map((p,i)=>{if(!p||typeof p.id!=='string'||!p.id||seen.has(p.id))throw Error('草稿照片编号重复或缺失。');seen.add(p.id);if(typeof p.data!=='string'||!/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(p.data)||p.data.length>4000000)throw Error('照片格式不支持或文件过大。');if(!Number.isFinite(p.width)||!Number.isFinite(p.height)||p.width<=0||p.height<=0||p.width>20000||p.height>20000)throw Error('照片尺寸不正确。');return {id:p.id,name:String(p.name||`照片 ${i+1}`).slice(0,200),data:p.data,width:p.width,height:p.height,caption:String(p.caption||'').slice(0,1000),included:p.included!==false}});
+  d.coverId=active(d).some(p=>p.id===value.coverId)?value.coverId:(active(d)[0]?.id||'');return d;
+ }
+ function render(d){const photos=active(d),cover=photos.find(p=>p.id===d.coverId)||photos[0];const figure=(p,cls='')=>`<figure class="story-photo ${cls}"><img src="${escape(p.data)}" alt="${escape(p.caption||p.name)}"><figcaption>${escape(p.caption)}</figcaption></figure>`;const body=d.body.split(/\n\s*\n|\n/).filter(s=>s.trim());let bi=0;const rows=layout(photos.filter(p=>p!==cover));let out=`<article class="travel-story"><div class="story-masthead"><span>途中 / ON THE WAY</span><span>个人旅行手记</span></div><header class="story-heading"><p>${escape(d.city||'目的地待填写')}${d.date?' · '+escape(d.date):''}</p><h1>${escape(d.title||'给这段旅行，留一页。')}</h1>${d.lead?`<p class="story-lead">${escape(d.lead)}</p>`:''}</header>${cover?figure(cover,'story-cover'):'<div class="story-empty">选择照片后，封面会出现在这里。</div>'}`;for(let i=0;i<rows.length;i++){if(bi<body.length)out+=`<p class="story-paragraph">${escape(body[bi++])}</p>`;out+=`<div class="story-row ${rows[i].type}">${rows[i].photos.map((p,j)=>figure(p,(i+j)%2?'paper-photo':'')).join('')}</div>`}for(;bi<body.length;bi++)out+=`<p class="story-paragraph">${escape(body[bi])}</p>`;out+='<footer class="story-end">旅行会结束，故事可以继续。 / 途中</footer></article>';return out}
+ const api={MAX_PHOTOS,MAX_IMPORT,escape,active,create,layout,draftText,normalize,render};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.TravelCore=api;
+})(typeof globalThis!=='undefined'?globalThis:this);
